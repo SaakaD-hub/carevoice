@@ -40,9 +40,12 @@ Applies from Phase 0 (Spring Modulith 1.4.14, JDBC event publication registry).
 |---|---|---|---|
 | `ClientRegistered` (client) | shared `AuditEventLogger` | one audit log line (type, eventId, clientId) | the repeated line carries the same `eventId` |
 | `ClientCareEnded` (client) | shared `AuditEventLogger` | one audit log line | same `eventId` |
-| `ClientCareEnded` (client) | staff `ClientCareEndedListener` | removes the client from every aide (`staff.aide_client`) | a second delivery finds no assignment and changes nothing (no save, no version bump); proven in `StaffModuleTest` |
+| `ClientCareEnded` (client) | staff `ClientCareEndedListener` | records the client in `staff.care_ended_client` and removes it from every aide (`staff.aide_client`), under a per-client lock | a second delivery finds the record (`ON CONFLICT DO NOTHING`) and no assignment, and changes nothing (no save, no version bump); proven in `StaffModuleTest` |
 
-`StaffModuleTest` also checks that the staff listener's `event_publication` row receives a `completion_date` after it succeeds.
+Tests that prove the guarantees:
+
+- `StaffModuleTest`: the staff listener's `event_publication` row receives a `completion_date` after it succeeds; a redelivered event changes nothing.
+- `ClientCareEndedRepublicationTest`: the handler fails once (simulated outage). The publication stays incomplete, the transaction rolls back (assignment kept, nothing recorded), and resubmitting the incomplete publication through `IncompleteEventPublications` completes the **same** row, releases the assignment, and records the client once. Restart republication (`republish-outstanding-events-on-restart`) uses the same resubmission mechanism; a full application restart is not exercised by the tests.
 
 ## Contracts and versioning
 

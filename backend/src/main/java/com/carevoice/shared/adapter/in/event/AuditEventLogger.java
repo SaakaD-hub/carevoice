@@ -7,10 +7,14 @@ import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Audit trail: every committed auditable event becomes one structured log line (shipped to Splunk).
- * Only the event type and IDs are logged. Runs after commit, through the event publication
- * registry, so an audit line is not lost if the app stops before writing it. A redelivery
+ * Development-level audit log: every committed auditable event becomes one structured log line
+ * (shipped to Splunk). Only the event type and IDs are logged. Runs after commit, through the event
+ * publication registry, so a line is not lost if the app stops before writing it. A redelivery
  * writes the same line again with the same eventId, so duplicates are recognisable.
+ * <p>
+ * This is NOT a healthcare compliance audit system: it does not record who acted, does not log
+ * reads, is not tamper-evident storage and has no retention policy of its own.
+ * See docs/ARCHITECTURE.md, "Audit logging: development level only".
  */
 @Component
 class AuditEventLogger {

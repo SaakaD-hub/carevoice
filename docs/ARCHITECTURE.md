@@ -194,3 +194,37 @@ No foreign keys across schemas; another module's IDs are plain UUID columns (for
 
 Error mapping: rule violation 422 with `code`, not found 404, stale version 409, malformed input 400 (RFC 9457 problem details).
 Event guarantees and handler rules: [EVENT_RELIABILITY.md](EVENT_RELIABILITY.md).
+
+### Assignment vs. end of care
+
+Assignment reads the client through `ClientDirectory`, but assignments are released asynchronously
+after `ClientCareEnded`. To stop an assignment that read "active" just before care ended from
+surviving the release, staff keeps its own record of ended clients (`staff.care_ended_client`),
+and assignment and release both take a per-client PostgreSQL transaction-scoped advisory lock
+before acting. `CareAssignmentConcurrencyTest` runs assignment and end of care concurrently 25
+times; with the record and lock removed it fails, with them it passes.
+
+### Audit logging: development level only
+
+`AuditEventLogger` writes one structured log line (event type, event ID, subject ID, time) for
+auditable events, delivered through the event publication registry. It is **not** a healthcare
+compliance audit system. It does not record who acted (no authenticated user exists yet), does not
+record reads or views of records, is not tamper-evident or append-only storage, has no retention
+policy of its own (it depends on the log pipeline, e.g. Splunk), and may repeat a line on
+redelivery (same `eventId`). A compliant audit trail needs identity, access logging, immutable
+storage and retention rules, and is out of scope until those exist.
+
+### Known limitations (after Phase 1)
+
+| Area | Limitation | Planned handling |
+|---|---|---|
+| Primary nurse | `client` stores `primary_nurse_id` without checking it exists (client may not depend on staff; that would be a cycle). | Escalation (Phase 5) falls back to an on-call nurse when the ID is unknown; a consistency check could run on a staff event later. |
+| Supervisor chain | Self-supervision is rejected, but longer cycles (A → B → A) are not. | Escalation must stop at a visited nurse; or add a cycle check in staff with a recursive query. |
+| Stale updates from the UI | Optimistic locking catches two saves that overlap in time (409). It does not catch an edit made from an old screen, because requests do not send the version back. Views already return `version`. | Add `If-Match` / expected-version on write endpoints. |
+| Search and lists | No list or search endpoints for clients, aides or nurses; only get-by-ID. | Add paged, read-only query endpoints when the frontend needs them. |
+| ObservationCategory / Finding | Not implemented yet. Discharge and visit both need it and may not depend on each other. | Goes into the shared kernel in Phase 2 (approved). |
+| Agency | Single agency; no `agency_id`, one configured time zone. | Agency module later, with an additive migration. |
+| Audit | Development-level log only (see above). | Compliance audit when identity and storage exist. |
+| Event retry | A failed handler is retried on restart or by explicit resubmission, not automatically while running. Completed publications are not cleaned up. | Scheduled resubmission and cleanup of completed rows before production. |
+| Assignment release timing | Release after end of care is asynchronous; for a short time after `end-care` returns, an aide can still appear assigned. Visit recording must therefore also check that the client is active (Phase 3 rule). | By design (eventual consistency). |
+| Database | The per-client lock uses PostgreSQL advisory locks (`hashtextextended`, PostgreSQL 11+). | Fine for PostgreSQL 16; revisit only if the database changes. |
