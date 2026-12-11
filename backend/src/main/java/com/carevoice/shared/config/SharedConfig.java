@@ -2,10 +2,17 @@ package com.carevoice.shared.config;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.annotation.EnableAsync;
 
 import java.time.Clock;
 
+/**
+ * Shared wiring. {@code @EnableAsync} makes {@code @ApplicationModuleListener} handlers run on a
+ * separate thread after the publishing transaction commits, so a slow or failing consumer never
+ * blocks or rolls back the publisher. Spring Boot's default task executor runs them.
+ */
 @Configuration(proxyBeanMethods = false)
+@EnableAsync
 class SharedConfig {
 
     /**

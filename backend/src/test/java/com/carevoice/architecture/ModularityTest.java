@@ -52,6 +52,31 @@ class ModularityTest {
     }
 
     @Test
+    @DisplayName("client depends on no business module; staff depends only on client")
+    void allowedBusinessDependencies() {
+        assertThat(businessDependenciesOf("client")).isEmpty();
+        assertThat(businessDependenciesOf("staff")).containsExactly("client");
+    }
+
+    @Test
+    @DisplayName("business modules expose only their contract named interface")
+    void businessModulesExposeContracts() {
+        for (String name : new String[]{"client", "staff"}) {
+            ApplicationModule module = MODULES.getModuleByName(name).orElseThrow();
+            assertThat(module.getNamedInterfaces().stream().map(NamedInterface::getName))
+                    .as(name).contains("contract").doesNotContain("domain", "application", "adapter", "config");
+        }
+    }
+
+    private static java.util.List<String> businessDependenciesOf(String name) {
+        ApplicationModule module = MODULES.getModuleByName(name).orElseThrow();
+        return module.getDirectDependencies(MODULES).uniqueModules()
+                .map(m -> m.getIdentifier().toString())
+                .filter(id -> !id.equals("shared"))
+                .distinct().sorted().toList();
+    }
+
+    @Test
     @DisplayName("module documentation is written to target/spring-modulith-docs")
     void writesDocumentation() {
         new Documenter(MODULES).writeDocumentation();
