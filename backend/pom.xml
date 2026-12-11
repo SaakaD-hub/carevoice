@@ -21,7 +21,7 @@
         <!-- Spring Modulith 1.4.x is the line for Spring Boot 3.5 (2.x targets Boot 4) -->
         <spring-modulith.version>1.4.14</spring-modulith.version>
         <!-- Same ArchUnit version that spring-modulith-core 1.4.14 brings in -->
-        <archunit.version>1.4.2</archunit.version>
+        <archunit.version>1.5.1</archunit.version>
         <!-- Boot 3.5.7 manages Testcontainers 1.21.3, which fails against Docker Engine 29
              (API version too old: Status 400). 1.21.4 is the patch release with the fix. -->
         <testcontainers.version>1.21.4</testcontainers.version>
