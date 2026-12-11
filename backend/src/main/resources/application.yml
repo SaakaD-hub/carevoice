@@ -11,6 +11,13 @@ spring:
     open-in-view: false
   flyway:
     enabled: true
+  # Added: Spring Modulith persistent event publication registry (table created by Flyway V2)
+  modulith:
+    events:
+      jdbc:
+        schema-initialization:
+          enabled: false
+      republish-outstanding-events-on-restart: true
 
 server:
   port: ${PORT:8080}
