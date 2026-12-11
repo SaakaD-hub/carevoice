@@ -7,7 +7,7 @@ Applies from Phase 0 (Spring Modulith 1.4.14, JDBC event publication registry).
 
 1. A use case runs in one local transaction (`TransactionRunner`): load the aggregate, call the domain, save, then publish the events the aggregate raised (`DomainEventPublisher`).
 2. `SpringDomainEventPublisher` hands each event to Spring's event bus. For every transactional listener of that event, including `@ApplicationModuleListener`, Spring Modulith writes one row to `event_publication` **in the same transaction**. If the use case rolls back, the state change and the publication rows are both discarded.
-3. After commit, each listener runs in its own new transaction. With `@EnableAsync` (switched on in the phase that adds the first listener) it runs on a separate thread, so a slow or failing consumer never blocks or undoes the publisher.
+3. After commit, each listener runs in its own new transaction on a separate thread (`@EnableAsync` in `shared/config/SharedConfig`, on since Phase 1), so a slow or failing consumer never blocks or undoes the publisher.
 4. When a listener returns normally, its row gets a `completion_date`. If it throws, the row stays incomplete.
 5. On startup, `spring.modulith.events.republish-outstanding-events-on-restart=true` re-delivers every incomplete row.
 
@@ -33,6 +33,16 @@ Applies from Phase 0 (Spring Modulith 1.4.14, JDBC event publication registry).
 3. **No reliance on order.** If a handler needs a previous fact, it checks its own state and tolerates the fact arriving later or not at all.
 4. **Fail by throwing.** Throwing leaves the publication incomplete so it can be retried; swallowing an error loses the event.
 5. **Data minimisation.** Events carry IDs and plain values only, never names, transcripts or document text. Logs about events contain the event type and IDs only.
+
+## Current events and consumers
+
+| Event (owner contract) | Consumer | Effect | How a duplicate is made harmless |
+|---|---|---|---|
+| `ClientRegistered` (client) | shared `AuditEventLogger` | one audit log line (type, eventId, clientId) | the repeated line carries the same `eventId` |
+| `ClientCareEnded` (client) | shared `AuditEventLogger` | one audit log line | same `eventId` |
+| `ClientCareEnded` (client) | staff `ClientCareEndedListener` | removes the client from every aide (`staff.aide_client`) | a second delivery finds no assignment and changes nothing (no save, no version bump); proven in `StaffModuleTest` |
+
+`StaffModuleTest` also checks that the staff listener's `event_publication` row receives a `completion_date` after it succeeds.
 
 ## Contracts and versioning
 

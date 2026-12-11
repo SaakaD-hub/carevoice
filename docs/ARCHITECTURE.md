@@ -141,3 +141,56 @@ This is tight. If you fall behind, cut in this order: M8 → agency outcomes vie
 - Every extracted instruction links to its source line; anything unsupported is rejected.
 - Missing or ambiguous information is flagged, never invented.
 - Synthetic data only. Logs never contain names, transcripts or document text.
+
+## Backend structure: modular monolith (branch `feature/ddd-modules`)
+
+One deployable Spring Boot app made of business modules that could each become a service later.
+Boundaries are verified on every build by Spring Modulith 1.4 (`ModularityTest`) and ArchUnit (`LayerRulesTest`).
+
+### Modules and allowed dependencies
+
+```
+            shared (shared kernel: named interfaces "domain" and "application" only)
+              ▲          ▲
+              │          │
+ client ──────┘          │          client → (no business module)
+   ▲ contract only       │          staff  → client :: contract
+   │                     │
+ staff ──────────────────┘          health (ping) is unchanged
+```
+
+Planned: discharge → client · visit → client, staff · risk → discharge, visit ·
+escalation → client, risk, staff · family → client, escalation, visit. No cycles.
+
+### Inside a module
+
+| Package | Holds | Framework code |
+|---|---|---|
+| `domain/model`, `domain/valueobject`, `domain/repository` | aggregates, value objects (records), repository ports; rules raise `DomainException(CODE)` | none |
+| `application/service`, `application/dto` | one use-case service: load → call domain → save → publish | none |
+| `contract` | the module's only public API: read-only query interface, snapshots, integration events (`@NamedInterface("contract")`) | none (Modulith annotation in `package-info.java` only) |
+| `adapter/in/web`, `adapter/in/event` | REST under `/api/v1`, `@ApplicationModuleListener` handlers | Spring |
+| `adapter/out/persistence` | `JdbcClient` repositories, optimistic locking on `version` | Spring JDBC |
+| `config` | wiring of the plain-Java services | Spring |
+
+### Data ownership
+
+| Schema / table | Owner | Migration |
+|---|---|---|
+| `public.*` (V1 tables) | legacy scaffold, untouched | V1 |
+| `public.event_publication` | Spring Modulith event registry | V2 |
+| `client.client`, `client.family_contact` | client | V3 |
+| `staff.aide`, `staff.aide_client`, `staff.nurse` | staff | V4 |
+
+No foreign keys across schemas; another module's IDs are plain UUID columns (for example
+`staff.aide_client.client_id`, `client.client.primary_nurse_id`).
+
+### Cross-module interactions so far
+
+- staff → `ClientDirectory.findClient` (read-only) before assigning an aide: unknown client 404, ended care 422 `CLIENT_NOT_ACTIVE`.
+- `ClientCareEnded` → staff releases the client's aide assignments (idempotent).
+- `ClientRegistered`, `ClientCareEnded` → audit log (IDs only).
+- The client module does not validate a primary nurse ID (that would need client → staff and create a cycle); escalation falls back to an on-call nurse.
+
+Error mapping: rule violation 422 with `code`, not found 404, stale version 409, malformed input 400 (RFC 9457 problem details).
+Event guarantees and handler rules: [EVENT_RELIABILITY.md](EVENT_RELIABILITY.md).
